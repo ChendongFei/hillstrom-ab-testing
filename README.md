@@ -3,6 +3,8 @@
 
 A reproducible analysis of a **64,000-customer randomized email experiment**, built with Python and SQL. It covers experiment diagnostics (SRM, baseline balance), inference for the primary comparisons with multiplicity control, an exploratory revenue analysis, and the business recommendation that follows from the incremental effects.
 
+**Project history:** this started as a course project in 2025. It was reorganized and uploaded to GitHub in 2026, when the analysis was rerun from a checksum-verified download and the tests, SQL cross-checks and documentation were added, so the commit history and the run dates below are from 2026.
+
 ## Decision brief
 Both email assignments increased two-week purchase conversion relative to no email in this historical sample, and a direct head-to-head test shows the Mens email converting better than the Womens email. **Recommendation: prioritize the Mens campaign, and validate its revenue impact (margin, contact cost, unsubscribes) in a contemporary test before full rollout.** Higher conversion is not yet proven profitability.
 
