@@ -2,5 +2,9 @@
   "mde_80pct_absolute": 0.0024739929947320805,
   "n_per_arm": 21306,
   "baseline_from_observed_control": 0.005726086548390125,
-  "interpretation": "Future-planning sensitivity, not observed post-hoc power or a retrospective sample-size justification"
+  "interpretation": "Design sensitivity: with this many customers per arm the design had 80% power (alpha 0.025 per comparison) to detect an absolute lift of mde_80pct_absolute. Not observed post-hoc power.",
+  "observed_effect_over_mde": {
+    "Mens E-Mail": 2.7506167293544173,
+    "Womens E-Mail": 1.2575045756837997
+  }
 }

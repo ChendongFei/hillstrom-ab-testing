@@ -186,6 +186,24 @@ def primary_effects(d):
     return results
 
 
+def head_to_head(d, primary):
+    """Mens email vs Womens email, compared directly.
+
+    Two separate wins against control do not show that one email beats the
+    other, so the ranking question gets its own test. Because it was added
+    after the primary family, it is also reported with Holm adjustment over
+    all three comparisons, which is the stricter reading.
+    """
+    mens = d[d.segment == "Mens E-Mail"]
+    womens = d[d.segment == "Womens E-Mail"]
+    effect = binary_effect(
+        mens.conversion.sum(), len(mens), womens.conversion.sum(), len(womens)
+    )
+    all_p = list(primary.p_value) + [effect["p_value"]]
+    effect["p_holm_all_three"] = multipletests(all_p, method="holm")[1][-1]
+    return pd.DataFrame([{"comparison": "Mens E-Mail vs Womens E-Mail", **effect}])
+
+
 def revenue_effects(d):
     """Exploratory spend analysis: Welch t-test plus a bootstrap check.
 
@@ -239,11 +257,13 @@ def baseline_balance(d):
 
 
 def power_planning(d, counts):
-    """Sample-size sensitivity for a future experiment.
+    """Design sensitivity of this experiment, plus sizing for the next one.
 
-    Uses the observed control rate as the planning baseline and a
-    per-comparison alpha of 0.025. This says nothing about whether the
-    original experiment was well powered; it is for designing the next one.
+    Uses the observed control rate as the baseline and a per-comparison
+    alpha of 0.025. The minimum detectable effect (MDE) at the realised
+    group size shows which effect sizes this design could reliably detect.
+    It is a property of the design, not "observed power" computed from the
+    estimated effects, which would add nothing beyond the p-values.
     """
     control = d[d.segment == CONTROL]
     p0 = control.conversion.mean()
@@ -274,17 +294,34 @@ def power_planning(d, counts):
         "mde_80pct_absolute": mde,
         "n_per_arm": n,
         "baseline_from_observed_control": p0,
-        "interpretation": "Future-planning sensitivity, not observed post-hoc power or a retrospective sample-size justification",
+        "interpretation": (
+            "Design sensitivity: with this many customers per arm the design had 80% power "
+            "(alpha 0.025 per comparison) to detect an absolute lift of mde_80pct_absolute. "
+            "Not observed post-hoc power."
+        ),
     }
     return pd.DataFrame(plans), summary, mde
 
 
-def sql_check(d, out):
-    """Recompute the group summary in SQL and save it for comparison."""
+def run_sql(d, name):
+    """Run one query from sql/ against the customer table in SQLite."""
     with sqlite3.connect(":memory:") as con:
         d.to_sql("customers", con, index=False)
-        query = (ROOT / "sql" / "metrics.sql").read_text()
-        pd.read_sql_query(query, con).to_csv(out / "sql_metrics.csv", index=False)
+        query = (ROOT / "sql" / name).read_text()
+        return pd.read_sql_query(query, con)
+
+
+def sql_check(d, out):
+    """Recompute the group summary and the lifts in SQL and save them.
+
+    sql/lift.sql derives the absolute and relative lift against control and
+    the SRM chi-square directly in SQL, so the headline numbers can be
+    audited without the Python code.
+    """
+    run_sql(d, "metrics.sql").to_csv(out / "sql_metrics.csv", index=False)
+    lift = run_sql(d, "lift.sql")
+    lift.to_csv(out / "sql_lift.csv", index=False)
+    return lift
 
 
 def make_plots(summary, results, d, out):
@@ -357,6 +394,9 @@ def main():
     results = primary_effects(d)
     results.to_csv(out / "primary_effects.csv", index=False)
 
+    h2h = head_to_head(d, results)
+    h2h.to_csv(out / "head_to_head.csv", index=False)
+
     revenue = revenue_effects(d)
     revenue.to_csv(out / "revenue_exploratory.csv", index=False)
 
@@ -365,10 +405,17 @@ def main():
 
     counts = d.segment.value_counts().reindex(ARMS)
     plans, power_summary, mde = power_planning(d, counts)
+    power_summary["observed_effect_over_mde"] = {
+        arm: effect / mde for arm, effect in zip(results.arm, results.effect)
+    }
     plans.to_csv(out / "power_planning.csv", index=False)
     (out / "power_summary.json").write_text(json.dumps(power_summary, indent=2))
 
-    sql_check(d, out)
+    lift = sql_check(d, out)
+    # The SQL lifts must match the Python estimates exactly.
+    sql_effects = lift.set_index("segment").loc[results.arm, "abs_lift"].to_numpy()
+    if not np.allclose(sql_effects, results.effect.to_numpy()):
+        raise ValueError("SQL and Python lifts disagree")
     make_plots(summary, results, d, out)
 
     lines = [
@@ -377,10 +424,13 @@ def main():
         summary.to_markdown(),
         "\n## Primary comparisons\n",
         results.to_markdown(index=False),
+        "\n## Head-to-head: Mens vs Womens email\n",
+        h2h.to_markdown(index=False),
         "\n## Exploratory revenue\n",
         revenue.to_markdown(index=False),
         f'\nSRM p={audit["srm_p_value"]:.6f}; maximum absolute baseline SMD={balance.smd.abs().max():.4f}.',
-        f"\nPlanning MDE at 80% power: {mde * 100:.3f} percentage points.",
+        f"\nDesign MDE at 80% power: {mde * 100:.3f} percentage points "
+        f"(observed lifts are {', '.join(f'{v:.1f}x' for v in power_summary['observed_effect_over_mde'].values())} the MDE).",
     ]
     (out / "results.md").write_text("\n".join(lines))
 

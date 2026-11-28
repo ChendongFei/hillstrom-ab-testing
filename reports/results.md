@@ -15,6 +15,12 @@ Generated from the verified Kaggle CSV. See methodology and limitations before i
 | Mens E-Mail   | 0.00680501 |        1.18842  | 1.52322e-13 | 0.00501434 | 0.00864072 |      0.00475791 |       0.00891088 | 3.04645e-13 |
 | Womens E-Mail | 0.00311106 |        0.543313 | 0.000157105 | 0.00150166 | 0.00474547 |      0.00126922 |       0.00498551 | 0.000157105 |
 
+## Head-to-head: Mens vs Womens email
+
+| comparison                   |     effect |   relative_lift |     p_value |     ci_low |    ci_high |   family_ci_low |   family_ci_high |   p_holm_all_three |
+|:-----------------------------|-----------:|----------------:|------------:|-----------:|-----------:|----------------:|-----------------:|-------------------:|
+| Mens E-Mail vs Womens E-Mail | 0.00369395 |        0.418003 | 0.000205154 | 0.00174628 | 0.00566261 |       0.0014656 |       0.00594971 |         0.00031421 |
+
 ## Exploratory revenue
 
 | arm           |   effect |     p_value |   ci_low |   ci_high |   bootstrap_low |   bootstrap_high |
@@ -24,4 +30,4 @@ Generated from the verified Kaggle CSV. See methodology and limitations before i
 
 SRM p=0.903693; maximum absolute baseline SMD=0.0137.
 
-Planning MDE at 80% power: 0.247 percentage points.
+Design MDE at 80% power: 0.247 percentage points (observed lifts are 2.8x, 1.3x the MDE).

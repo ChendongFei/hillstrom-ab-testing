@@ -4,7 +4,7 @@
 A reproducible analysis of a **64,000-customer randomized email experiment**, built with Python and SQL. It covers experiment diagnostics (SRM, baseline balance), inference for the primary comparisons with multiplicity control, an exploratory revenue analysis, and the business recommendation that follows from the incremental effects.
 
 ## Decision brief
-Both email assignments increased two-week purchase conversion relative to no email in this historical sample. Consider a contemporary validation experiment before rollout. Do not equate higher conversion with proven profitability, or infer that one email beats the other from separate comparisons against control.
+Both email assignments increased two-week purchase conversion relative to no email in this historical sample, and a direct head-to-head test shows the Mens email converting better than the Womens email. **Recommendation: prioritize the Mens campaign, and validate its revenue impact (margin, contact cost, unsubscribes) in a contemporary test before full rollout.** Higher conversion is not yet proven profitability.
 
 | Assigned group | Customers | Purchases | Conversion |
 |---|---:|---:|---:|
@@ -22,6 +22,21 @@ Relative lifts are 118.8% and 54.3%; the absolute effects are more useful for pl
 ![Conversion treatment effects](reports/conversion_effects.png)
 
 The plot uses wider **97.5% per-comparison intervals**, giving approximate simultaneous coverage of at least 95% across the two comparisons. The table shows marginal 95% intervals; neither interval construction is an exact inversion of the Holm-adjusted test.
+
+### Which email to prioritize
+Beating control separately does not rank the two emails, so they are also compared directly:
+
+| Comparison | Absolute difference | 95% CI | p | Holm-adjusted p (all three tests) |
+|---|---:|---:|---:|---:|
+| Mens email vs Womens email | +0.369 percentage points | [0.175, 0.566] pp | 0.000205 | 0.000314 |
+
+The Mens email converts better than the Womens email, and the difference survives Holm correction across all three comparisons. This head-to-head test was added after the two primary comparisons, which is why the stricter three-test adjustment is reported. See `reports/head_to_head.csv`.
+
+## Experiment validity checks
+- **Sample ratio mismatch (SRM):** chi-square test of the 21,306 / 21,307 / 21,387 split against the designed 1:1:1 allocation, p = 0.904. No sign of an allocation or tracking problem.
+- **Baseline balance:** standardized mean differences on every pre-treatment covariate are at most 0.014 (rule-of-thumb flag: 0.1). See `reports/baseline_balance.csv`.
+- **Power analysis (design sensitivity):** with 21,306 customers per arm, 80% power and alpha 0.025 per comparison, the minimum detectable effect is 0.247 percentage points. The observed lifts are 2.8x (Mens) and 1.3x (Womens) that size, so the experiment was large enough to detect effects of this magnitude. This is a property of the design, not post-hoc "observed power". See `reports/power_summary.json` and `reports/power_planning.csv`.
+- **SQL cross-check:** `sql/lift.sql` (CTEs and window functions) recomputes conversion, absolute and relative lift and the SRM statistic independently; the analysis stops if the SQL lift differs from the Python estimate.
 
 ## Reproduce
 Python 3.12 was used. Run from this directory:
@@ -41,10 +56,11 @@ The download checks the CSV SHA-256 and fails if the source changes. No API key 
 Outputs are deterministic for the pinned environment, including a fixed bootstrap seed. Raw/cleaned customer records are intentionally excluded from the repository and distribution; the downloader provides reproducibility without asserting redistribution rights.
 
 ## What is inside
-- `src/analysis.py`: validation, EDA, SRM, baseline balance, primary inference, exploratory revenue, bootstrap, power planning, SQL execution and charts.
+- `src/analysis.py`: validation, EDA, SRM, baseline balance, primary inference, head-to-head comparison, exploratory revenue, bootstrap, power analysis, SQL execution and charts.
 - `src/download.py`: public Kaggle download and integrity verification.
 - `tests/test_analysis.py`: critical numerical, boundary, schema and duplicate-handling tests.
 - `sql/metrics.sql`: auditable customer-level denominators.
+- `sql/lift.sql`: lift vs control and SRM chi-square in SQL (CTEs, window functions).
 - `reports/`: generated tables, figures, audit, and detailed results.
 - `docs/methodology.md`: analysis specification, causal assumptions, methods and unresolved issues.
 - `docs/business_conclusion.md`: practical recommendation and banking relevance.

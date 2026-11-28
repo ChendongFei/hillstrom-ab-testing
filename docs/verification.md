@@ -7,6 +7,12 @@ the pinned `requirements.txt`), starting from a clean checkout:
   `src/download.py` (`0e589332…aece`, matching the hash pinned in
   `src/analysis.py`).
 - `python -m pytest -q`: 8 passed.
+- Update 2026-11-28 (Windows, Python 3.12.10, same pinned packages): fresh
+  download passed the checksum; `python -m pytest -q`: 10 passed (adds the
+  SQL-vs-Python lift test and the head-to-head test); every regenerated
+  table matches the committed values. Figures differ only in PNG bytes
+  because of platform font rendering. Head-to-head Mens vs Womens:
+  +0.369 pp, p = 0.000205; `sql/lift.sql` reproduces both lifts exactly.
 - `python -m src.analysis` re-run end to end: every regenerated file under
   `reports/` (tables, JSON, results summary, both figures) is byte-identical
   to the committed version.

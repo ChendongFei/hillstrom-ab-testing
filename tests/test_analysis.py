@@ -7,9 +7,10 @@ two-proportion z-test), and Holm adjustment on known values.
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import chi2_contingency
+from scipy.stats import chi2_contingency, chisquare
 from statsmodels.stats.multitest import multipletests
-from src.analysis import binary_effect, validate, bootstrap_difference
+from src.analysis import (binary_effect, validate, bootstrap_difference,
+                          primary_effects, head_to_head, run_sql)
 
 def make_frame():
     """Smallest frame that passes validate(): one row per arm."""
@@ -51,3 +52,29 @@ def test_bootstrap_constant_and_deterministic():
 
 def test_holm_reference():
     assert np.allclose(multipletests([.01,.04],method='holm')[1],[.02,.04])
+
+def synthetic_experiment():
+    """Valid frame with known conversions: control 2/10, Mens 5/10, Womens 3/12."""
+    rows=[]
+    for arm,n,conv in [('No E-Mail',10,2),('Mens E-Mail',10,5),('Womens E-Mail',12,3)]:
+        for i in range(n):
+            c=int(i<conv)
+            rows.append(dict(recency=1,history_segment='1) $0 - $100',history=10.0,mens=1,womens=0,zip_code='Urban',newbie=0,channel='Web',segment=arm,visit=c,conversion=c,spend=20.0*c))
+    return pd.DataFrame(rows)
+
+def test_sql_lift_matches_python():
+    d=synthetic_experiment()
+    lift=run_sql(d,'lift.sql').set_index('segment')
+    py=primary_effects(d).set_index('arm')
+    for arm in ['Mens E-Mail','Womens E-Mail']:
+        assert lift.loc[arm,'abs_lift']==pytest.approx(py.loc[arm,'effect'])
+        assert lift.loc[arm,'relative_lift']==pytest.approx(py.loc[arm,'relative_lift'])
+    assert lift.loc['No E-Mail','abs_lift']==pytest.approx(0)
+    counts=d.segment.value_counts()
+    assert lift.srm_chisq_component.sum()==pytest.approx(chisquare(counts)[0])
+
+def test_head_to_head_direction_and_holm():
+    d=synthetic_experiment()
+    h=head_to_head(d,primary_effects(d)).iloc[0]
+    assert h['effect']==pytest.approx(5/10-3/12)
+    assert h['p_value']<=h['p_holm_all_three']<=1
