@@ -1,13 +1,7 @@
-"""Hillstrom email experiment: customer-level intent-to-treat analysis.
+"""Analysis of the Hillstrom email experiment.
 
-Run from the repository root:
-
-    python -m src.download   # fetch data/hillstrom.csv (checksum-verified)
-    python -m src.analysis   # regenerate everything under reports/
-
-The primary outcome is two-week purchase conversion. Each email arm is
-compared with the no-email control; revenue per customer is exploratory.
-See docs/methodology.md for the reasoning behind the choices made here.
+Compares two-week purchase conversion between two email groups and a no-email
+control, and writes the tables and charts to reports/. Run src.download first.
 """
 
 import hashlib
@@ -34,9 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARMS = ["No E-Mail", "Mens E-Mail", "Womens E-Mail"]
 CONTROL = ARMS[0]
 
-# SHA-256 of the CSV served by the Kaggle mirror (see src/download.py).
-# If the source file ever changes, the analysis stops instead of quietly
-# producing numbers from different data.
+# checksum of the Kaggle file, so a changed file is noticed
 EXPECTED_SHA256 = "0e5893329d8b93cefecc571777672028290ab69865718020c78c7284f291aece"
 
 BOOTSTRAP_SEED = 20261115
@@ -44,17 +36,15 @@ BOOTSTRAP_REPS = 3000
 
 
 def binary_effect(x, n, y, m):
-    """Risk difference for x/n (treatment) vs y/m (control).
+    """Compare x conversions out of n with y out of m.
 
-    Returns the effect, relative lift, a pooled two-proportion z-test
-    p-value, a Newcombe 95% interval, and a wider 97.5% interval. The 97.5%
-    intervals give roughly 95% simultaneous coverage across the two
-    treatment-vs-control comparisons (Bonferroni).
+    Two-proportion z-test with Newcombe intervals. The family interval is
+    97.5%, a Bonferroni correction for two comparisons.
     """
     if not (0 <= x <= n and 0 <= y <= m and n > 0 and m > 0):
         raise ValueError("Invalid binomial counts")
     if x + y in (0, n + m):
-        # Nobody converted, or everybody did: no difference to test.
+        # nobody or everybody converted
         p_value = 1.0
     else:
         p_value = float(proportions_ztest([x, y], [n, m])[1])
@@ -74,12 +64,10 @@ def binary_effect(x, n, y, m):
 
 
 def validate(d):
-    """Check the raw extract against what the source documents.
+    """Basic checks on the raw data.
 
-    Fails loudly on any violation rather than letting a changed file or a
-    parsing problem flow into the results. Rows with identical profiles are
-    kept: with no customer ID there is no way to show they are the same
-    person, and dropping them would remove mostly non-buyers.
+    Identical rows are kept: there is no customer ID, so they can be
+    different people.
     """
     required = {
         "recency", "history_segment", "history", "mens", "womens", "zip_code",
@@ -103,11 +91,10 @@ def validate(d):
 
 
 def bootstrap_difference(a, b, seed=BOOTSTRAP_SEED, reps=BOOTSTRAP_REPS):
-    """Percentile bootstrap interval for mean(a) - mean(b).
+    """95% percentile bootstrap interval for mean(a) - mean(b).
 
-    Resampling counts over the unique values (multinomial) gives the same
-    distribution as resampling rows, just faster for a mostly-zero vector
-    like spend.
+    Most spend values are 0, so it resamples counts of the unique values,
+    which is the same as resampling rows but faster.
     """
     rng = np.random.default_rng(seed)
     a_values, a_counts = np.unique(a, return_counts=True)
@@ -124,7 +111,7 @@ def load_data():
         raise ValueError("Source checksum changed; investigate before analysis")
     d = validate(pd.read_csv(raw_path))
     duplicate_rows = int(d.duplicated().sum())
-    # The source spells one zip category "Surburban"; normalize the label.
+    # typo in the source data
     d.zip_code = d.zip_code.replace({"Surburban": "Suburban"})
     d.to_csv(ROOT / "data" / "cleaned.csv", index=False)
     return d, digest, duplicate_rows
@@ -140,9 +127,8 @@ def write_audit(d, digest, duplicate_rows, out):
         "verified_customer_duplicates": "unknown: no customer ID",
         "sha256": digest,
         "counts": counts.to_dict(),
-        # Sample-ratio-mismatch check against the documented 1:1:1 design.
         "srm_p_value": float(stats.chisquare(counts)[1]),
-        "srm_expected": "1:1:1, based on original source; independent allocation assumed",
+        "srm_expected": "1:1:1",
         "rows_removed": 0,
         "cleaning": ["Surburban normalized to Suburban"],
     }
@@ -180,20 +166,12 @@ def primary_effects(d):
             }
         )
     results = pd.DataFrame(rows)
-    # Two primary comparisons share one control group; Holm keeps the
-    # family-wise error rate at 0.05 across both.
     results["p_holm"] = multipletests(results.p_value, method="holm")[1]
     return results
 
 
 def head_to_head(d, primary):
-    """Mens email vs Womens email, compared directly.
-
-    Two separate wins against control do not show that one email beats the
-    other, so the ranking question gets its own test. Because it was added
-    after the primary family, it is also reported with Holm adjustment over
-    all three comparisons, which is the stricter reading.
-    """
+    """Compare the two emails directly, with Holm over all three tests."""
     mens = d[d.segment == "Mens E-Mail"]
     womens = d[d.segment == "Womens E-Mail"]
     effect = binary_effect(
@@ -205,11 +183,10 @@ def head_to_head(d, primary):
 
 
 def revenue_effects(d):
-    """Exploratory spend analysis: Welch t-test plus a bootstrap check.
+    """Difference in spend per customer: Welch t-test and bootstrap.
 
-    Spend is zero for ~99% of customers and heavily skewed among buyers, so
-    the bootstrap interval is reported alongside the t interval. Neither is
-    adjusted for multiplicity; this is not a second confirmatory family.
+    About 99% of customers spend nothing, so the bootstrap checks whether
+    the t interval holds up with such skewed data.
     """
     control = d[d.segment == CONTROL]
     rows = []
@@ -233,10 +210,7 @@ def revenue_effects(d):
 
 
 def baseline_balance(d):
-    """Standardized mean differences for pre-treatment covariates.
-
-    Descriptive only: 0.1 is a common rule-of-thumb flag, not a test.
-    """
+    """Standardized mean differences between each email group and control."""
     features = pd.concat(
         [
             d[["history", "recency", "mens", "womens", "newbie"]],
@@ -257,13 +231,8 @@ def baseline_balance(d):
 
 
 def power_planning(d, counts):
-    """Design sensitivity of this experiment, plus sizing for the next one.
-
-    Uses the observed control rate as the baseline and a per-comparison
-    alpha of 0.025. The minimum detectable effect (MDE) at the realised
-    group size shows which effect sizes this design could reliably detect.
-    It is a property of the design, not "observed power" computed from the
-    estimated effects, which would add nothing beyond the p-values.
+    """Minimum detectable effect at this sample size, and sample sizes for
+    a future test. Uses the control conversion rate and alpha 0.025 per test.
     """
     control = d[d.segment == CONTROL]
     p0 = control.conversion.mean()
@@ -294,11 +263,6 @@ def power_planning(d, counts):
         "mde_80pct_absolute": mde,
         "n_per_arm": n,
         "baseline_from_observed_control": p0,
-        "interpretation": (
-            "Design sensitivity: with this many customers per arm the design had 80% power "
-            "(alpha 0.025 per comparison) to detect an absolute lift of mde_80pct_absolute. "
-            "Not observed post-hoc power."
-        ),
     }
     return pd.DataFrame(plans), summary, mde
 
@@ -312,12 +276,7 @@ def run_sql(d, name):
 
 
 def sql_check(d, out):
-    """Recompute the group summary and the lifts in SQL and save them.
-
-    sql/lift.sql derives the absolute and relative lift against control and
-    the SRM chi-square directly in SQL, so the headline numbers can be
-    audited without the Python code.
-    """
+    """Group summary and lifts in SQL, saved next to the Python results."""
     run_sql(d, "metrics.sql").to_csv(out / "sql_metrics.csv", index=False)
     lift = run_sql(d, "lift.sql")
     lift.to_csv(out / "sql_lift.csv", index=False)
@@ -335,7 +294,6 @@ def make_plots(summary, results, d, out):
         }
     )
 
-    # Treatment effects with the simultaneous (97.5%) intervals.
     fig, ax = plt.subplots(figsize=(9, 4.5))
     effects_pp = results.effect.to_numpy() * 100
     errors = (
@@ -354,14 +312,13 @@ def make_plots(summary, results, d, out):
     fig.text(
         0.02,
         0.02,
-        "97.5% Newcombe intervals per comparison; Bonferroni family coverage ≥95% (approximate).",
+        "97.5% Newcombe intervals (Bonferroni for two comparisons)",
         fontsize=9,
     )
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(out / "conversion_effects.png")
     plt.close(fig)
 
-    # EDA: conversion by arm, and the spend distribution among buyers.
     fig, axs = plt.subplots(1, 2, figsize=(10, 4.5))
     axs[0].bar(
         ["No email", "Mens", "Womens"],
@@ -412,7 +369,7 @@ def main():
     (out / "power_summary.json").write_text(json.dumps(power_summary, indent=2))
 
     lift = sql_check(d, out)
-    # The SQL lifts must match the Python estimates exactly.
+    # SQL and Python have to give the same lifts
     sql_effects = lift.set_index("segment").loc[results.arm, "abs_lift"].to_numpy()
     if not np.allclose(sql_effects, results.effect.to_numpy()):
         raise ValueError("SQL and Python lifts disagree")
@@ -420,7 +377,7 @@ def main():
 
     lines = [
         "# Results\n",
-        "Generated from the verified Kaggle CSV. See methodology and limitations before interpreting.\n",
+        "Written by src/analysis.py.\n",
         summary.to_markdown(),
         "\n## Primary comparisons\n",
         results.to_markdown(index=False),
@@ -428,8 +385,8 @@ def main():
         h2h.to_markdown(index=False),
         "\n## Exploratory revenue\n",
         revenue.to_markdown(index=False),
-        f'\nSRM p={audit["srm_p_value"]:.6f}; maximum absolute baseline SMD={balance.smd.abs().max():.4f}.',
-        f"\nDesign MDE at 80% power: {mde * 100:.3f} percentage points "
+        f'\nSRM p = {audit["srm_p_value"]:.3f}. Largest baseline SMD: {balance.smd.abs().max():.4f}.',
+        f"\nMinimum detectable effect at 80% power: {mde * 100:.3f} percentage points "
         f"(observed lifts are {', '.join(f'{v:.1f}x' for v in power_summary['observed_effect_over_mde'].values())} the MDE).",
     ]
     (out / "results.md").write_text("\n".join(lines))

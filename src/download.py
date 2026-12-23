@@ -1,12 +1,6 @@
-"""Download the dataset from its Kaggle mirror and verify its contents.
+"""Download the dataset from Kaggle to data/hillstrom.csv.
 
-The mirror serves a zip with a single CSV. The file is only written to
-data/hillstrom.csv if its SHA-256 matches the hash the analysis expects.
-If the source file ever changes, this stops instead of letting
-different data into the analysis unnoticed.
-
-No Kaggle account or API key is needed for this public download.
-Run from the repository root:  python -m src.download
+No account or API key needed. Stops if the file is not the expected one.
 """
 
 import hashlib
@@ -27,7 +21,7 @@ def main():
         raise ValueError("Unexpected archive contents")
     content = archive.read(names[0])
     if hashlib.sha256(content).hexdigest() != EXPECTED_SHA256:
-        raise ValueError("Dataset changed: audit before accepting")
+        raise ValueError("The dataset has changed")
     (ROOT / "data").mkdir(exist_ok=True)
     (ROOT / "data" / "hillstrom.csv").write_bytes(content)
 

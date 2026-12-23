@@ -1,6 +1,6 @@
 # Results
 
-Generated from the verified Kaggle CSV. See methodology and limitations before interpreting.
+Written by src/analysis.py.
 
 | segment       |     n |   conversions |   conversion_rate |   visit_rate |   revenue_per_customer |
 |:--------------|------:|--------------:|------------------:|-------------:|-----------------------:|
@@ -28,6 +28,6 @@ Generated from the verified Kaggle CSV. See methodology and limitations before i
 | Mens E-Mail   | 0.769827 | 1.16381e-07 | 0.48514  |  1.05451  |        0.476611 |          1.05171 |
 | Womens E-Mail | 0.424412 | 0.0011294   | 0.168957 |  0.679868 |        0.162705 |          0.67848 |
 
-SRM p=0.903693; maximum absolute baseline SMD=0.0137.
+SRM p = 0.904. Largest baseline SMD: 0.0137.
 
-Design MDE at 80% power: 0.247 percentage points (observed lifts are 2.8x, 1.3x the MDE).
+Minimum detectable effect at 80% power: 0.247 percentage points (observed lifts are 2.8x, 1.3x the MDE).

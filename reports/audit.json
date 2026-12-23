@@ -11,7 +11,7 @@
     "Womens E-Mail": 21387
   },
   "srm_p_value": 0.9036929575604196,
-  "srm_expected": "1:1:1, based on original source; independent allocation assumed",
+  "srm_expected": "1:1:1",
   "rows_removed": 0,
   "cleaning": [
     "Surburban normalized to Suburban"
